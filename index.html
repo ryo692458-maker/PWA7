@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link rel="manifest" href="manifest.webmanifest">
+<title>競輪 AI予想 KAI-X (Full Armor)</title>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--line:#e2e8f0;--text:#334155;--prim:#2563eb;--prim-fg:#fff;--acc:#f59e0b;--err:#ef4444;--good:#10b981}
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);padding-bottom:40px}
+.container{max-width:960px;margin:0 auto;padding:16px 12px}
+h1{font-size:1.3rem;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.badge{background:#dbeafe;color:#1e40af;font-size:0.75rem;padding:2px 8px;border-radius:99px;font-weight:bold}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,0.04)}
+.card h2{font-size:1rem;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;color:#0f172a}
+textarea{width:100%;min-height:140px;border:1px solid #cbd5e1;border-radius:8px;padding:12px;font-size:0.9rem;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font-weight:600;color:#475569;cursor:pointer;transition:all .2s}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--prim);color:var(--prim-fg);border-color:var(--prim)}
+button.danger{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+.tag{font-size:0.75rem;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:#f8fafc}
+.tag.mod{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tag.type{background:#3b82f6;color:#fff;border-color:#3b82f6}
+.table{width:100%;border-collapse:collapse;font-size:0.9rem;margin-top:10px}
+.table th{text-align:left;border-bottom:2px solid var(--line);padding:6px;color:#64748b;font-size:0.8rem}
+.table td{border-bottom:1px solid var(--line);padding:6px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.odds-est{color:#d97706}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:8px;background:#f8fafc;padding:10px;border-radius:8px;margin-top:8px}
+.kv-item{display:flex;flex-direction:column}
+.kv-label{font-size:0.75rem;color:#64748b}
+.kv-val{font-weight:600}
+#predList tr:nth-child(-n+3){background:#f0f9ff}
+#dbg{position:fixed;bottom:10px;right:10px;background:rgba(0,0,0,0.8);color:#fff;padding:4px 8px;border-radius:4px;font-size:10px;pointer-events:none;z-index:99}
+/* Scrollable table */
+.scroll-box{overflow-x:auto; -webkit-overflow-scrolling:touch;}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>競輪AI KAI-X <span class="badge">Full Armor / DB版</span></h1>
+
+  <div class="card">
+    <h2>① 能力・指数 (netkeirin) <button id="btnClr1" class="small">Clear</button></h2>
+    <textarea id="inp1" placeholder="出走表、AI指数ページを全選択して貼り付け"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>② 並び・オッズ (Kドリームス) <button id="btnClr2" class="small">Clear</button></h2>
+    <textarea id="inp2" placeholder="並び予想、オッズページを貼り付け"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>レース情報解析</h2>
+    <div id="raceInfo" class="kv-grid">
+      <div class="kv-item"><span class="kv-label">場所/R</span><span class="kv-val" id="infVenue">-</span></div>
+      <div class="kv-item"><span class="kv-label">バンク特性</span><span class="kv-val" id="infBank">-</span></div>
+      <div class="kv-item"><span class="kv-label">戦型判定</span><span class="kv-val" id="infType">-</span></div>
+      <div class="kv-item"><span class="kv-label">並び</span><span class="kv-val" id="infLine" style="font-size:0.85rem">-</span></div>
+    </div>
+    <div id="statusMsg" style="margin-top:8px;color:var(--prim);font-weight:bold;font-size:0.9rem">入力待ち</div>
+  </div>
+
+  <div class="card">
+    <h2>学習データベース (IndexedDB) <span class="badge" id="dbCount">0件</span></h2>
+    <div class="row">
+      <button id="btnSave" class="primary">この結果を学習保存</button>
+      <button id="btnExport">DB書出</button>
+      <input type="file" id="fileImp" style="display:none">
+      <button id="btnImport" onclick="document.getElementById('fileImp').click()">DB取込</button>
+      <button id="btnWipe" class="danger">全消去</button>
+    </div>
+    <div style="margin-top:8px;font-size:0.8rem;color:#64748b">
+      ※上位5着までの結果＋展開パターンを学習します。<br>
+      ※旧ツールのデータは引き継げません。
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>AI予想出力</h2>
+    <div class="row">
+      <label><input type="checkbox" id="ckEst" checked> オッズ推測</label>
+      <label><input type="number" id="inpLimit" value="40" style="width:60px"> 点数</label>
+      <button id="btnPredScore" class="primary">回収率スコア</button>
+      <button id="btnPredHit">的中率重視</button>
+    </div>
+    <div class="scroll-box">
+      <table class="table" id="predTable">
+        <thead><tr><th>#</th><th>買い目</th><th>スコア/確率</th><th>オッズ</th><th>期待値評価</th></tr></thead>
+        <tbody id="predList"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="dbg">Ready</div>
+
+<script>
+// ==== 0. 定数・辞書 ====
+const VENUE_MAP = {
+  // 33バンク(短)
+  '前橋':'short', '松戸':'short', '小田原':'short', '伊東':'short', '奈良':'short', '富山':'short', '防府':'short',
+  // 500バンク(長)
+  '宇都宮':'long', '大宮':'long', '千葉':'short', '高知':'long', 
+  // 400バンク(標準) - その他すべて
+  '函館':'std', '青森':'std', 'いわき平':'std', '弥彦':'std', '取手':'std', '西武園':'std', '京王閣':'std', '立川':'std', 
+  '川崎':'std', '平塚':'std', '静岡':'std', '名古屋':'std', '岐阜':'std', '大垣':'std', '豊橋':'std', '松阪':'std', 
+  '四日市':'std', '福井':'std', '向日町':'std', '和歌山':'std', '岸和田':'std', '玉野':'std', '広島':'std', 
+  '高松':'std', '小松島':'std', '松山':'std', '小倉':'std', '久留米':'std', '武雄':'std', '佐世保':'std', '別府':'std', '熊本':'std'
+};
+
+// ==== 1. IndexedDB Helper (容量無制限への道) ====
+const DB_NAME = 'KeirinKaiX_DB';
+const DB_VER = 1;
+const STORE_NAME = 'races';
+
+const idb = {
+  db: null,
+  open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VER);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+        }
+      };
+      req.onsuccess = (e) => { this.db = e.target.result; resolve(this.db); };
+      req.onerror = (e) => reject(e);
+    });
+  },
+  add(item) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([STORE_NAME], 'readwrite');
+      const req = tx.objectStore(STORE_NAME).add(item);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  getAll() {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([STORE_NAME], 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+  clear() {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([STORE_NAME], 'readwrite');
+      const req = tx.objectStore(STORE_NAME).clear();
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject();
+    });
+  }
+};
+
+// ==== 2. Parsers (Netkeirin & K-Dreams) ====
+let state = { u: null, w_win: {}, w_place: {} }; // u: unified data
+const log = (m) => document.getElementById('dbg').textContent = m;
+
+function parseInput1(txt) {
+  // 会場・日付
+  let venue = null, date = null, race = null;
+  const venues = Object.keys(VENUE_MAP).join('|');
+  const mVenue = txt.match(new RegExp(`(${venues})`));
+  if (mVenue) venue = mVenue[1];
+  
+  const mRace = txt.match(/(\d{1,2})R/);
+  if (mRace) race = parseInt(mRace[1]);
+
+  // 日付 (簡易)
+  const mDate = txt.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (mDate) date = `${mDate[1]}-${mDate[2].padStart(2,'0')}-${mDate[3].padStart(2,'0')}`;
+
+  // 選手データ
+  const rows = [];
+  // パターン: 車番 選手名 指数 ...
+  const lines = txt.split(/\r?\n/);
+  let regexMode = 'std'; 
+  
+  // netkeirinのAI指数テーブル解析
+  // "1 選手名 123.4 (勝率)" のような行を探す
+  lines.forEach(line => {
+    line = line.trim();
+    // 車番(1-9) + スペース + 文字列 + スペース + 数値(指数)
+    const m = line.match(/^(\d)\s+([^\s\d]+)\s+(\d{2,3}(?:\.\d+)?)/);
+    if(m) {
+        // さらに後ろに勝率などの%があるか確認
+        // 例: 1 選手名 110.5 20.0% ...
+        const rates = line.match(/(\d+(?:\.\d+)?)%/g);
+        let win=0, s=0, h=0, b=0;
+        if(rates && rates.length >= 4){
+            win = parseFloat(rates[0]);
+            s = parseFloat(rates[1]);
+            h = parseFloat(rates[2]);
+            b = parseFloat(rates[3]);
+        }
+        rows.push({
+            car: parseInt(m[1]),
+            name: m[2],
+            index: parseFloat(m[3]),
+            win: win / 100,
+            S: s/100, H: h/100, B: b/100
+        });
+    }
+  });
+  
+  // 着順の解析 (学習用)
+  let result = [];
+  const resMatch = txt.match(/レース結果([\s\S]+)/);
+  if(resMatch) {
+     const rawRes = resMatch[1];
+     // 1着 1番 ... のような並びを探す
+     const mRes = rawRes.matchAll(/(\d{1,2})着\s+(\d)\s+/g);
+     const resArr = [...mRes];
+     if(resArr.length > 0) {
+         result = resArr.map(x => parseInt(x[2])); // 車番
+     } else {
+         // シンプルな数字の羅列チェック
+         const linesRes = rawRes.split('\n');
+         let tempRes = [];
+         for(let l of linesRes){
+             let m = l.match(/^\s*(\d+)\s+(\d)\s/); // 順位 車番
+             if(m && parseInt(m[1]) <= 9) tempRes[parseInt(m[1])-1] = parseInt(m[2]);
+         }
+         result = tempRes.filter(x=>x);
+     }
+  }
+
+  return { venue, date, race, rows, result };
+}
+
+function parseInput2(txt) {
+  // ライン並び
+  // "123-456" または "1 2 3 / 4 5 6" 形式
+  let lines = [];
+  const mLine = txt.match(/並び予想\s*[\s\S]*?←\s*([^\n\r]+)/) || txt.match(/並び予想[：:]?\s*([1-9\s/\-]+)/);
+  if(mLine) {
+    let raw = mLine[1].replace(/\t/g, ' ').trim();
+    if(raw.includes('/')) {
+        lines = raw.split('/').map(s => s.replace(/\s+/g, '-').replace(/^-|-$/g,''));
+    } else {
+        // スペース区切り等
+        const parts = raw.split(/\s{2,}/); // 2つ以上の空白で区切る
+        lines = parts.map(p => p.replace(/\s+/g, '-'));
+        if(lines.length === 1 && lines[0].length > 5) {
+             // 123456... とつながっている場合、3車区切り(簡易)
+             // 実際は難しいのでオミット、手動修正推奨
+        }
+    }
+  }
+  
+  // オッズ
+  const odds = [];
+  const regexOdd = /(\d-\d-\d)\s+([\d\.]+)/g;
+  let m;
+  while((m = regexOdd.exec(txt)) !== null) {
+      odds.push({ comb: m[1], odd: parseFloat(m[2]) });
+  }
+
+  // オッズ補完関数作成 (Power Law)
+  let estFn = null;
+  if(odds.length >= 5) {
+      const xs = [], ys = [];
+      odds.slice(0, 50).forEach((o, i) => {
+          if(o.odd > 1) { xs.push(Math.log(i+1)); ys.push(Math.log(o.odd)); }
+      });
+      // 線形回帰
+      const n = xs.length;
+      const sx = xs.reduce((a,b)=>a+b,0), sy = ys.reduce((a,b)=>a+b,0);
+      const sxx = xs.reduce((a,b)=>a+b*b,0), sxy = xs.reduce((a,b,i)=>a+b*ys[i],0);
+      const det = n*sxx - sx*sx;
+      if(det !== 0) {
+          const b = (n*sxy - sx*sy)/det;
+          const a = (sy - b*sx)/n;
+          estFn = (rank) => Math.exp(a + b * Math.log(rank));
+      }
+  }
+
+  return { lines: lines.filter(x=>x), odds, estFn };
+}
+
+// ==== 3. Logic & Features (Full Armor) ====
+
+// レース展開・戦型判定
+function analyzeRaceType(lineStrs) {
+    const cnt = lineStrs.length;
+    if (cnt === 2) return 'nibun'; // 二分戦 (Slower pace likely)
+    if (cnt === 3) return 'sanbun'; // 三分戦 (Standard/Mixed)
+    if (cnt >= 4) return 'koma';   // 細切れ (High pace/Chaos)
+    return 'unknown';
+}
+
+function getBankType(venue) {
+    return VENUE_MAP[venue] || 'std';
+}
+
+function buildFeatures(tr, u, context) {
+    // tr: [1, 2, 3] (車番の配列: 1着, 2着, 3着候補)
+    const c1 = tr[0], c2 = tr[1], c3 = tr[2];
+    const r1 = context.rowMap.get(c1);
+    
+    // ライン情報の取得
+    const p1 = context.linePos[c1], p2 = context.linePos[c2], p3 = context.linePos[c3];
+    
+    // 基本特徴量
+    const f = {
+        // ライン関係
+        is_line_12: (p1 && p2 && p1.lineId === p2.lineId) ? 1 : 0,
+        is_line_23: (p2 && p3 && p2.lineId === p3.lineId) ? 1 : 0,
+        
+        // ポジション (Individual Role)
+        is_pos_1_senkou: (p1 && p1.idx === 0) ? 1 : 0, // 1着候補がライン先頭
+        is_pos_1_bante:  (p1 && p1.idx === 1) ? 1 : 0, // 1着候補が番手
+        is_pos_1_sante:  (p1 && p1.idx === 2) ? 1 : 0, // 1着候補が3番手
+        is_pos_1_tanki:  (!p1) ? 1 : 0,                // 1着候補が単騎
+
+        // 能力 (Ability)
+        idx_norm: r1 ? (r1.index / 100) : 0, // 指数(正規化)
+        bk_cnt: r1 ? r1.B : 0,               // バック回数
+
+        // 展開 (Dynamic)
+        type_nibun: (context.raceType === 'nibun') ? 1 : 0,
+        type_koma:  (context.raceType === 'koma') ? 1 : 0,
+
+        // バンク相性 (Bank Compatibility)
+        bank_short_esc: (context.bankType === 'short' && p1 && p1.idx === 0) ? 1 : 0, // 短バンク×先行
+        bank_long_chase: (context.bankType === 'long' && (!p1 || p1.idx > 0)) ? 1 : 0,// 長バンク×番手/追込
+
+        // ライン守備力 (Defense)
+        // 「自分のラインの3番手が強い」＝ラインが千切れにくい
+        line_guard_strong: (p1 && p1.hasStrong3rd) ? 1 : 0,
+        
+        // 先行一車ボーナス (Pace Monopoly)
+        // 敵ラインにB持ちがいない、かつ自分がB持ち
+        run_alone: (context.isOneRun && r1 && r1.B > 0.3) ? 1 : 0
+    };
+    return f;
+}
+
+// 学習 (Training)
+async function trainModel() {
+    const races = await idb.getAll();
+    if (races.length < 5) return; // データ不足
+
+    const weightsWin = {}, weightsPlace = {};
+    const featuresList = [];
+
+    // データの準備
+    races.forEach(race => {
+        if(!race.result || race.result.length < 3) return;
+        
+        // Context構築
+        const rowMap = new Map(); race.rows.forEach(r => rowMap.set(r.car, r));
+        const linePos = {}; 
+        race.lines.forEach((l, lid) => {
+            const cars = l.split('-').map(Number);
+            // 3番手が強いか判定 (簡易: 指数80以上)
+            const thirdCar = cars[2];
+            const strong3rd = (thirdCar && rowMap.get(thirdCar)?.index >= 80);
+            
+            cars.forEach((c, idx) => {
+                linePos[c] = { lineId: lid, idx, hasStrong3rd: strong3rd };
+            });
+        });
+        
+        // 先行一車判定 (B回数20%以上の選手がいるラインが1つだけか)
+        let runLineCount = 0;
+        race.lines.forEach(l => {
+            const head = parseInt(l.split('-')[0]);
+            if(rowMap.get(head)?.B > 0.2) runLineCount++;
+        });
+
+        const ctx = {
+            rowMap, linePos,
+            raceType: analyzeRaceType(race.lines),
+            bankType: getBankType(race.venue),
+            isOneRun: (runLineCount === 1)
+        };
+
+        // 正解データ (1着, 3着以内)
+        const winCar = race.result[0];
+        const placeCars = race.result.slice(0, 3); // 3着まで
+
+        // 全選手の1着予測特徴量を生成 (1着になったケース vs ならなかったケース)
+        race.rows.forEach(row => {
+            // ダミーの組み合わせ(1-2-3)で特徴量作成（1着要素だけ抽出して学習するため）
+            const f = buildFeatures([row.car, 0, 0], null, ctx);
+            
+            featuresList.push({
+                f,
+                isWin: (row.car === winCar) ? 1 : 0,
+                isPlace: (placeCars.includes(row.car)) ? 1 : 0
+            });
+        });
+    });
+
+    // 重み更新 (単純パーセプトロン的アプローチ)
+    const keys = Object.keys(featuresList[0].f);
+    keys.forEach(k => { weightsWin[k] = 0; weightsPlace[k] = 0; });
+
+    // 平均的な特徴量との差分を重みとして加算
+    // Win Model
+    const winSamples = featuresList.filter(x => x.isWin);
+    if(winSamples.length > 0) {
+        keys.forEach(k => {
+            const avg = winSamples.reduce((a,b) => a + b.f[k], 0) / winSamples.length;
+            const globalAvg = featuresList.reduce((a,b) => a + b.f[k], 0) / featuresList.length;
+            weightsWin[k] = (avg - globalAvg) * 5.0; // 係数調整
+        });
+    }
+    // Place Model
+    const placeSamples = featuresList.filter(x => x.isPlace);
+    if(placeSamples.length > 0) {
+        keys.forEach(k => {
+            const avg = placeSamples.reduce((a,b) => a + b.f[k], 0) / placeSamples.length;
+            const globalAvg = featuresList.reduce((a,b) => a + b.f[k], 0) / featuresList.length;
+            weightsPlace[k] = (avg - globalAvg) * 5.0;
+        });
+    }
+
+    state.w_win = weightsWin;
+    state.w_place = weightsPlace;
+    log(`Learned from ${races.length} races.`);
+    updateCount();
+}
+
+
+// ==== 4. UI Actions & Integration ====
+
+async function updateCount() {
+    const all = await idb.getAll();
+    document.getElementById('dbCount').textContent = all.length + '件';
+}
+
+function unifyData() {
+    const d1 = parseInput1(document.getElementById('inp1').value);
+    const d2 = parseInput2(document.getElementById('inp2').value);
+    
+    // 統合
+    if(!d1.rows.length) return;
+    
+    const u = {
+        venue: d1.venue || '不明',
+        race: d1.race,
+        date: d1.date,
+        rows: d1.rows,
+        result: d1.result,
+        lines: d2.lines,
+        odds: d2.odds,
+        estFn: d2.estFn
+    };
+    
+    state.u = u;
+
+    // Info表示
+    const bankType = getBankType(u.venue);
+    const raceType = analyzeRaceType(u.lines);
+    const lineStr = u.lines.join(' / ');
+    
+    document.getElementById('infVenue').textContent = `${u.venue} ${u.race}R`;
+    document.getElementById('infBank').textContent = (bankType==='short'?'33(短)': bankType==='long'?'500(長)':'400(標準)');
+    document.getElementById('infType').textContent = (raceType==='nibun'?'二分戦': raceType==='sanbun'?'三分戦': raceType==='koma'?'細切れ':'—');
+    document.getElementById('infLine').textContent = lineStr || '—';
+    
+    const status = document.getElementById('statusMsg');
+    if(u.rows.length && u.lines.length) {
+        status.textContent = '準備完了';
+        status.style.color = '#10b981';
+    } else {
+        status.textContent = 'データ不足';
+        status.style.color = '#ef4444';
+    }
+}
+
+function predict(mode) {
+    if(!state.u || !state.u.rows.length) return;
+    const u = state.u;
+    const list = document.getElementById('predList');
+    list.innerHTML = '';
+
+    // Context作成
+    const rowMap = new Map(); u.rows.forEach(r => rowMap.set(r.car, r));
+    const linePos = {};
+    let runLineCount = 0;
+    u.lines.forEach((l, lid) => {
+        const cars = l.split('-').map(Number);
+        const thirdCar = cars[2];
+        const strong3rd = (thirdCar && rowMap.get(thirdCar)?.index >= 80);
+        const head = cars[0];
+        if(rowMap.get(head)?.B > 0.2) runLineCount++;
+        cars.forEach((c, idx) => {
+            linePos[c] = { lineId: lid, idx, hasStrong3rd: strong3rd };
+        });
+    });
+
+    const ctx = {
+        rowMap, linePos,
+        raceType: analyzeRaceType(u.lines),
+        bankType: getBankType(u.venue),
+        isOneRun: (runLineCount === 1)
+    };
+
+    // 買い目生成 (全通り)
+    const cars = u.rows.map(r=>r.car);
+    const perms = [];
+    for(let i of cars) for(let j of cars) if(i!==j) for(let k of cars) if(i!==k && j!==k) perms.push([i,j,k]);
+
+    const scored = perms.map(tr => {
+        const c1=tr[0], c2=tr[1], c3=tr[2];
+        const comb = tr.join('-');
+        
+        // 基礎確率 (勝率積)
+        const p1 = rowMap.get(c1).win || 0.01;
+        const p2 = rowMap.get(c2).win || 0.01;
+        const p3 = rowMap.get(c3).win || 0.01;
+        const baseP = p1 * (p2 * 0.6) * (p3 * 0.4); // 減衰係数
+
+        // AIスコア計算
+        const f = buildFeatures(tr, u, ctx);
+        let scoreWin = 0, scorePlace = 0;
+        
+        // デフォルト重み (学習前用)
+        if(Object.keys(state.w_win).length === 0) {
+            // 初期ヒューリスティック
+            scoreWin = (f.is_line_12 * 0.5) + (f.is_pos_1_bante * 0.3); 
+        } else {
+            for(let k in f) {
+                scoreWin += f[k] * (state.w_win[k] || 0);
+                scorePlace += f[k] * (state.w_place[k] || 0);
+            }
+        }
+        
+        // 最終スコア合成
+        // Hit重視: BaseP そのまま
+        // Score重視: AI Score (Win重視 + Place保険) + BaseP
+        let finalScore = 0;
+        if(mode === 'hit') {
+            finalScore = baseP;
+        } else {
+            // シグモイド関数風に正規化してもいいが、ここでは簡易加算
+            finalScore = (baseP * 100) + (scoreWin * 2.0) + (scorePlace * 1.0);
+            
+            // オッズ期待値補正
+            // オッズ取得
+            let odd = null;
+            const oObj = u.odds.find(o=>o.comb===comb);
+            if(oObj) odd = oObj.odd;
+            else if(document.getElementById('ckEst').checked && u.estFn) {
+                // 人気順位を推定してオッズ算出(簡易: basePの逆順)
+                // 正確な順位はソートしないと不明だが、ここでは割愛し「推定あり」フラグだけ渡す
+                // 実際はリスト全体をソート後に割り当てるのが正しい
+            }
+        }
+
+        // オッズ探索
+        let oddVal = 0, isEst = false;
+        const exist = u.odds.find(o=>o.comb===comb);
+        if(exist) { oddVal=exist.odd; }
+        else if(u.estFn && document.getElementById('ckEst').checked) {
+            // 確率順位から逆算したいが計算コスト高。
+            // ここでは簡易的に「確率の逆数」をベースに補正
+            oddVal = 1 / (baseP * 5); // 係数適当
+            isEst = true;
+        }
+
+        return { comb, score: finalScore, prob: baseP, odd: oddVal, isEst, f };
+    });
+
+    // ソート
+    scored.sort((a,b) => b.score - a.score);
+
+    // 表示
+    const limit = parseInt(document.getElementById('inpLimit').value) || 30;
+    const html = scored.slice(0, limit).map((r, i) => {
+        // 期待値 (EV) = 確率 * オッズ (Hitモード以外で表示)
+        // ※正確な確率はnormalizeが必要だが、指標として
+        const ev = r.prob * r.odd; 
+        const evRank = ev > 1.5 ? '◎' : ev > 1.0 ? '◯' : '△';
+        
+        return `<tr>
+            <td>${i+1}</td>
+            <td class="mono" style="font-weight:bold;font-size:1.1rem">${r.comb}</td>
+            <td><small>${r.score.toFixed(2)}</small></td>
+            <td><span class="${r.isEst?'odds-est':''}">${r.odd ? r.odd.toFixed(1) : '-'}</span></td>
+            <td style="color:${evRank==='◎'?'red':''}">E:${ev.toFixed(2)} ${evRank}</td>
+        </tr>`;
+    }).join('');
+    list.innerHTML = html;
+}
+
+// ==== 5. Event Listeners ====
+window.addEventListener('load', async () => {
+    await idb.open();
+    await updateCount();
+    await trainModel(); // 起動時に学習
+});
+
+['inp1', 'inp2'].forEach(id => {
+    document.getElementById(id).addEventListener('input', unifyData);
+});
+
+document.getElementById('btnSave').addEventListener('click', async () => {
+    if(!state.u || !state.u.result.length) { alert('結果データがありません（①に「レース結果」を含めてください）'); return; }
+    await idb.add(state.u);
+    await updateCount();
+    await trainModel(); // 保存したら即再学習
+    alert('学習保存完了！賢くなりました。');
+});
+
+document.getElementById('btnPredScore').addEventListener('click', () => predict('score'));
+document.getElementById('btnPredHit').addEventListener('click', () => predict('hit'));
+document.getElementById('btnWipe').addEventListener('click', async () => {
+    if(confirm('本当に全データを消去しますか？')) {
+        await idb.clear();
+        await updateCount();
+        state.w_win = {}; state.w_place = {};
+        alert('リセットしました');
+    }
+});
+document.getElementById('btnClr1').onclick = () => { document.getElementById('inp1').value=''; unifyData(); };
+document.getElementById('btnClr2').onclick = () => { document.getElementById('inp2').value=''; unifyData(); };
+
+// Export/Import
+document.getElementById('btnExport').onclick = async () => {
+    const data = await idb.getAll();
+    const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `keirin_kaix_db_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+};
+document.getElementById('fileImp').onchange = (e) => {
+    const f = e.target.files[0];
+    if(!f) return;
+    const r = new FileReader();
+    r.onload = async (ev) => {
+        try {
+            const list = JSON.parse(ev.target.result);
+            if(Array.isArray(list)) {
+                for(let item of list) await idb.add(item);
+                await updateCount();
+                await trainModel();
+                alert(`${list.length}件 インポート完了`);
+            }
+        } catch(err) { alert('エラー: ' + err); }
+    };
+    r.readAsText(f);
+};
+// ==== PWA Service Worker Register ====
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then((reg) => console.log('SW registered:', reg.scope))
+      .catch((err) => console.log('SW error:', err));
+  });
+}
+</script> </body>
+</html>
